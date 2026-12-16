@@ -1,0 +1,173 @@
+@page "/orders/add"
+@page "/orders/{Id:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject IDataService DataService
+@inject NavigationManager Navigate
+
+<PageTitle>@(Id == 0 ? "Новый заказ" : "Редактирование заказа")</PageTitle>
+
+<div class="container mt-3" style="max-width: 650px;">
+    @if (order == null)
+    {
+        <div class="alert alert-info">Загрузка формы...</div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="card-header">
+                <h4 class="mb-0">@(Id == 0 ? "Оформление нового заказа" : $"Редактирование заказа #{order.TrackingNumber}")</h4>
+            </div>
+            <div class="card-body">
+                <EditForm Model="order" OnValidSubmit="HandleValidSubmit" FormName="OrderEditForm">
+                    <DataAnnotationsValidator />
+                    <ValidationSummary class="text-danger" />
+
+                    <div class="mb-3">
+                        <label class="form-label">Трек-номер</label>
+                        <InputText class="form-control" @bind-Value="order.TrackingNumber" placeholder="Например: EXP-TRACK-004" />
+                        <ValidationMessage For="@(() => order.TrackingNumber)" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Получатель (ФИО)</label>
+                        <InputText class="form-control" @bind-Value="order.ReceiverName" placeholder="Иван Иванов" />
+                        <ValidationMessage For="@(() => order.ReceiverName)" />
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Тип доставки</label>
+                            <InputSelect class="form-select" @bind-Value="order.Type">
+                                <option value="@DeliveryType.Courier">Курьерская доставка</option>
+                                <option value="@DeliveryType.Express">Экспресс-доставка (+страховка 5%)</option>
+                                <option value="@DeliveryType.Pickup">Самовывоз (ПВЗ)</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Статус заказа</label>
+                            <InputSelect class="form-select" @bind-Value="order.Status">
+                                <option value="Создан">Создан</option>
+                                <option value="В пути">В пути</option>
+                                <option value="Ожидает в ПВЗ">Ожидает в ПВЗ</option>
+                                <option value="Доставлен">Доставлен</option>
+                            </InputSelect>
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Вес посылки (кг)</label>
+                            <InputNumber class="form-control" @bind-Value="order.PackageWeight" />
+                            <ValidationMessage For="@(() => order.PackageWeight)" />
+                        </div>
+
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Объявленная ценность (₽)</label>
+                            <InputNumber class="form-control" @bind-Value="order.DeclaredValue" />
+                            <ValidationMessage For="@(() => order.DeclaredValue)" />
+                        </div>
+                    </div>
+
+                    <div class="mb-3 form-check">
+                        <InputCheckbox class="form-check-input" id="fragileCheck" @bind-Value="order.IsFragile" />
+                        <label class="form-check-label" for="fragileCheck">Хрупкий груз</label>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Детали (адрес ПВЗ / данные курьера)</label>
+                        <InputText class="form-control" @bind-Value="order.Details" placeholder="ул. Мельникайте, 70" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Планируемая / фактическая дата завершения</label>
+                        <InputDate class="form-control" @bind-Value="order.FinishDate" />
+                    </div>
+
+                    <div class="alert alert-secondary d-flex justify-content-between align-items-center">
+                        <span>Расчётная стоимость доставки:</span>
+                        <strong class="fs-5">@order.CalculateTotalCost().ToString("C")</strong>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                        <button type="button" class="btn btn-outline-secondary" @onclick="Cancel">Отмена</button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Id { get; set; }
+
+    private DeliveryOrder? order;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id != 0)
+        {
+            var existing = await DataService.GetOrderAsync(Id);
+            if (existing != null)
+            {
+                order = new DeliveryOrder
+                {
+                    Id = existing.Id,
+                    ReceiverName = existing.ReceiverName,
+                    PackageWeight = existing.PackageWeight,
+                    DeclaredValue = existing.DeclaredValue,
+                    IsFragile = existing.IsFragile,
+                    Type = existing.Type,
+                    TrackingNumber = existing.TrackingNumber,
+                    Status = existing.Status,
+                    Details = existing.Details,
+                    CreatedDate = existing.CreatedDate,
+                    FinishDate = existing.FinishDate
+                };
+            }
+        }
+
+        order ??= new DeliveryOrder
+        {
+            TrackingNumber = $"TRK-{Random.Shared.Next(1000, 9999)}"
+        };
+    }
+
+    private async Task HandleValidSubmit()
+    {
+        if (order != null)
+        {
+            if (Id != 0)
+            {
+                var existing = await DataService.GetOrderAsync(Id);
+                if (existing != null)
+                {
+                    existing.ReceiverName = order.ReceiverName;
+                    existing.PackageWeight = order.PackageWeight;
+                    existing.DeclaredValue = order.DeclaredValue;
+                    existing.IsFragile = order.IsFragile;
+                    existing.Type = order.Type;
+                    existing.TrackingNumber = order.TrackingNumber;
+                    existing.Status = order.Status;
+                    existing.Details = order.Details;
+                    existing.FinishDate = order.FinishDate;
+                    await DataService.SaveAsync(existing);
+                }
+            }
+            else
+            {
+                await DataService.SaveAsync(order);
+            }
+
+            Navigate.NavigateTo("/");
+        }
+    }
+
+    private void Cancel()
+    {
+        Navigate.NavigateTo("/");
+    }
+}

@@ -1,0 +1,166 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject PlayerStateService PlayerState
+@inject MusicLibraryService LibraryService
+@inject IJSRuntime JS
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-logo">♪</div>
+            <div>
+                <div class="brand-title">Музыкальная библиотека</div>
+                <div class="brand-sub">Коллекция и плеер</div>
+            </div>
+        </div>
+
+        <nav class="nav-list">
+            <NavLink class="nav-item" href="" Match="NavLinkMatch.All">
+                <span>Каталог треков</span>
+                <span class="badge">@LibraryService.Tracks.Count</span>
+            </NavLink>
+            <NavLink class="nav-item" href="playlists">
+                <span>Плейлисты</span>
+                <span class="badge">@LibraryService.Playlists.Count</span>
+            </NavLink>
+            <NavLink class="nav-item" href="artists">
+                <span>Исполнители</span>
+                <span class="badge">@LibraryService.Artists.Count</span>
+            </NavLink>
+        </nav>
+
+        <div class="sidebar-footer">
+            <button type="button" class="btn btn-ghost btn-sm w-full" @onclick="ResetDemoData">
+                Сбросить демо-данные
+            </button>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="content-container">
+            @Body
+        </div>
+    </main>
+</div>
+
+<AudioPlayerBar />
+
+@code {
+    private PeriodicTimer? _timer;
+    private CancellationTokenSource? _cts;
+    private Guid? _lastSyncedTrackId;
+    private bool _lastSyncedPlaying;
+    private bool _jsReady;
+
+    protected override void OnInitialized()
+    {
+        LibraryService.OnChange += HandleLibraryChanged;
+        PlayerState.OnPlaybackStateChanged += HandlePlayerStateChanged;
+        StartTimer();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _jsReady = true;
+            if (PlayerState.CurrentTrack is not null)
+            {
+                await SyncBrowserAudioAsync();
+            }
+        }
+    }
+
+    private void StartTimer()
+    {
+        _cts = new CancellationTokenSource();
+        _timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        _ = RunTimerAsync(_timer, _cts.Token);
+    }
+
+    private async Task RunTimerAsync(PeriodicTimer timer, CancellationToken token)
+    {
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (PlayerState.IsPlaying)
+                {
+                    await InvokeAsync(() => PlayerState.TickOneSecond());
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignore cancellation on dispose
+        }
+    }
+
+    private void HandleLibraryChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void HandlePlayerStateChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            await SyncBrowserAudioAsync();
+        });
+    }
+
+    private async Task SyncBrowserAudioAsync()
+    {
+        if (!_jsReady) return;
+
+        var track = PlayerState.CurrentTrack;
+        if (track is null)
+        {
+            _lastSyncedTrackId = null;
+            _lastSyncedPlaying = false;
+            try { await JS.InvokeVoidAsync("musicPlayer.stop"); } catch { }
+            return;
+        }
+
+        var trackChanged = _lastSyncedTrackId != track.Id;
+        var playStateChanged = _lastSyncedPlaying != PlayerState.IsPlaying;
+
+        if (trackChanged)
+        {
+            _lastSyncedTrackId = track.Id;
+            _lastSyncedPlaying = PlayerState.IsPlaying;
+            try
+            {
+                await JS.InvokeVoidAsync("musicPlayer.loadAndPlay", track.Id.ToString(), track.Title, track.AudioUrl, PlayerState.IsPlaying, PlayerState.Volume);
+            }
+            catch { }
+        }
+        else if (playStateChanged)
+        {
+            _lastSyncedPlaying = PlayerState.IsPlaying;
+            try
+            {
+                if (PlayerState.IsPlaying)
+                    await JS.InvokeVoidAsync("musicPlayer.resume", PlayerState.Volume);
+                else
+                    await JS.InvokeVoidAsync("musicPlayer.pause");
+            }
+            catch { }
+        }
+    }
+
+    private void ResetDemoData()
+    {
+        LibraryService.ResetToDefaultSampleData();
+    }
+
+    public void Dispose()
+    {
+        LibraryService.OnChange -= HandleLibraryChanged;
+        PlayerState.OnPlaybackStateChanged -= HandlePlayerStateChanged;
+        _cts?.Cancel();
+        _cts?.Dispose();
+        _timer?.Dispose();
+    }
+}

@@ -1,0 +1,196 @@
+@page "/"
+@inject MusicLibraryService LibraryService
+@inject PlayerStateService PlayerState
+
+<PageTitle>Каталог треков — Музыкальная библиотека</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Каталог треков</h1>
+        <p class="subtitle">Поиск, сортировка, воспроизведение и добавление композиций в коллекцию</p>
+    </div>
+    <button type="button" class="btn btn-primary" @onclick="() => _isAddModalOpen = true">
+        + Добавить трек
+    </button>
+</div>
+
+<div class="toolbar-card">
+    <div class="search-box">
+        <input type="text"
+               class="form-control"
+               placeholder="Поиск по названию, исполнителю, альбому или жанру..."
+               @bind="_searchQuery"
+               @bind:event="oninput" />
+        @if (!string.IsNullOrWhiteSpace(_searchQuery))
+        {
+            <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _searchQuery = string.Empty">Очистить</button>
+        }
+    </div>
+
+    <div class="filters-row">
+        <div class="filter-item">
+            <label>Жанр</label>
+            <select class="form-control" @bind="_selectedGenre">
+                <option value="Все">Все жанры</option>
+                @foreach (var g in LibraryService.GetGenres())
+                {
+                    <option value="@g">@g</option>
+                }
+            </select>
+        </div>
+
+        <div class="filter-item">
+            <label>Исполнитель</label>
+            <select class="form-control" @bind="_selectedArtistId">
+                <option value="">Все исполнители</option>
+                @foreach (var artist in LibraryService.Artists)
+                {
+                    <option value="@artist.Id">@artist.Name</option>
+                }
+            </select>
+        </div>
+
+        <div class="filter-item">
+            <label>Сортировка</label>
+            <div class="sort-group">
+                <select class="form-control" @bind="_sortField">
+                    <option value="@SortField.AddedAt">Дата добавления</option>
+                    <option value="@SortField.Title">Название</option>
+                    <option value="@SortField.Artist">Исполнитель</option>
+                    <option value="@SortField.Album">Альбом</option>
+                    <option value="@SortField.Genre">Жанр</option>
+                    <option value="@SortField.ReleaseYear">Год</option>
+                    <option value="@SortField.Duration">Длительность</option>
+                </select>
+                <button type="button"
+                        class="btn btn-ghost"
+                        title="@(_descending ? "По убыванию" : "По возрастанию")"
+                        @onclick="() => _descending = !_descending">
+                    @(_descending ? "↓ Убыв." : "↑ Возр.")
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+@{
+    var filteredTracks = GetFilteredTracks().ToList();
+}
+
+@if (filteredTracks.Count == 0)
+{
+    <div class="empty-state">
+        <h3>Треки не найдены</h3>
+        <p>Попробуйте изменить поисковый запрос, фильтры или добавьте новый трек.</p>
+    </div>
+}
+else
+{
+    <div class="table-card">
+        <table class="tracks-table">
+            <thead>
+                <tr>
+                    <th style="width: 56px;"></th>
+                    <th>Название</th>
+                    <th>Исполнитель</th>
+                    <th>Альбом</th>
+                    <th>Жанр</th>
+                    <th>Год</th>
+                    <th>Время</th>
+                    <th style="text-align: right;">Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var track in filteredTracks)
+                {
+                    var isCurrent = PlayerState.CurrentTrack?.Id == track.Id;
+                    <tr class="@(isCurrent ? "active-row" : "")">
+                        <td>
+                            <button type="button"
+                                    class="btn-row-play @(isCurrent && PlayerState.IsPlaying ? "playing" : "")"
+                                    @onclick="() => PlayTrack(track, filteredTracks)"
+                                    title="@(isCurrent && PlayerState.IsPlaying ? "Пауза" : "Воспроизвести")">
+                                @(isCurrent && PlayerState.IsPlaying ? "❚❚" : "▶")
+                            </button>
+                        </td>
+                        <td>
+                            <div class="cell-title">@track.Title</div>
+                        </td>
+                        <td>@track.ArtistName</td>
+                        <td class="text-muted">@track.Album</td>
+                        <td><span class="tag">@track.Genre</span></td>
+                        <td class="text-muted">@track.ReleaseYear</td>
+                        <td class="mono">@track.FormattedDuration</td>
+                        <td class="actions-cell">
+                            @if (LibraryService.Playlists.Count > 0)
+                            {
+                                <select class="playlist-select"
+                                        @onchange="e => OnAddToPlaylistSelected(e, track.Id)">
+                                    <option value="">+ В плейлист</option>
+                                    @foreach (var pl in LibraryService.Playlists)
+                                    {
+                                        <option value="@pl.Id">@pl.Name</option>
+                                    }
+                                </select>
+                            }
+                            <button type="button"
+                                    class="btn-icon btn-danger-ghost"
+                                    title="Удалить трек"
+                                    @onclick="() => DeleteTrack(track.Id)">
+                                🗑
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<TrackFormModal @bind-IsOpen="_isAddModalOpen" OnTrackAdded="HandleTrackAdded" />
+
+@code {
+    private string _searchQuery = string.Empty;
+    private string _selectedGenre = "Все";
+    private string _selectedArtistId = string.Empty;
+    private SortField _sortField = SortField.AddedAt;
+    private bool _descending = true;
+    private bool _isAddModalOpen;
+
+    private IEnumerable<Track> GetFilteredTracks()
+    {
+        Guid? artistGuid = Guid.TryParse(_selectedArtistId, out var parsed) ? parsed : null;
+        return LibraryService.QueryTracks(_searchQuery, _selectedGenre, artistGuid, _sortField, _descending);
+    }
+
+    private void PlayTrack(Track track, List<Track> queueContext)
+    {
+        if (PlayerState.CurrentTrack?.Id == track.Id)
+        {
+            PlayerState.TogglePlayPause();
+        }
+        else
+        {
+            PlayerState.PlayTrack(track, queueContext);
+        }
+    }
+
+    private void OnAddToPlaylistSelected(ChangeEventArgs e, Guid trackId)
+    {
+        if (Guid.TryParse(e.Value?.ToString(), out var playlistId))
+        {
+            LibraryService.AddTrackToPlaylist(playlistId, trackId);
+        }
+    }
+
+    private void DeleteTrack(Guid trackId)
+    {
+        PlayerState.RemoveTrackFromQueue(trackId);
+        LibraryService.DeleteTrack(trackId);
+    }
+
+    private void HandleTrackAdded(Track _)
+    {
+        StateHasChanged();
+    }
+}

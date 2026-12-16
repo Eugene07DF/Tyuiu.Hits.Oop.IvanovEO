@@ -1,0 +1,99 @@
+@implements IDisposable
+@inject PlayerStateService PlayerState
+@inject IJSRuntime JS
+
+<div class="player-bar @(PlayerState.CurrentTrack is null ? "player-idle" : "")">
+    @if (PlayerState.CurrentTrack is { } track)
+    {
+        <div class="player-track-info">
+            <div class="cover-mini @(PlayerState.IsPlaying ? "spinning" : "")">♪</div>
+            <div class="track-meta">
+                <div class="track-title-row">
+                    <span class="track-title" title="@track.Title">@track.Title</span>
+                    <span class="tag">@track.Genre</span>
+                </div>
+                <div class="track-artist">@track.ArtistName • @track.Album</div>
+            </div>
+        </div>
+
+        <div class="player-controls-center">
+            <div class="transport-buttons">
+                <button type="button" class="btn-icon" title="Предыдущий трек" @onclick="() => PlayerState.PlayPrevious()">⏮</button>
+                <button type="button" class="btn-play" title="@(PlayerState.IsPlaying ? "Пауза" : "Воспроизвести")" @onclick="() => PlayerState.TogglePlayPause()">
+                    @(PlayerState.IsPlaying ? "❚❚" : "▶")
+                </button>
+                <button type="button" class="btn-icon" title="Следующий трек" @onclick="() => PlayerState.PlayNext()">⏭</button>
+            </div>
+
+            <div class="progress-row">
+                <span class="time-label">@FormatTime(PlayerState.PositionSeconds)</span>
+                <input type="range"
+                       class="progress-slider"
+                       min="0"
+                       max="@Math.Max(1, track.DurationSeconds)"
+                       value="@PlayerState.PositionSeconds"
+                       @onchange="OnSeekChanged" />
+                <span class="time-label">@track.FormattedDuration</span>
+            </div>
+        </div>
+
+        <div class="player-volume">
+            <span class="volume-icon">🔊</span>
+            <input type="range"
+                   class="volume-slider"
+                   min="0"
+                   max="100"
+                   value="@((int)(PlayerState.Volume * 100))"
+                   @onchange="OnVolumeChanged" />
+            <span class="time-label">@((int)(PlayerState.Volume * 100))%</span>
+        </div>
+    }
+    else
+    {
+        <div class="player-empty">
+            Выберите трек из каталога или плейлиста, чтобы запустить воспроизведение
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        PlayerState.OnPlaybackStateChanged += OnStateChanged;
+    }
+
+    private void OnStateChanged()
+    {
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnSeekChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var sec))
+        {
+            PlayerState.SeekTo(sec);
+            try { await JS.InvokeVoidAsync("musicPlayer.seek", sec); } catch { }
+        }
+    }
+
+    private async Task OnVolumeChanged(ChangeEventArgs e)
+    {
+        if (double.TryParse(e.Value?.ToString(), out var volPct))
+        {
+            var vol = volPct / 100.0;
+            PlayerState.SetVolume(vol);
+            try { await JS.InvokeVoidAsync("musicPlayer.setVolume", vol); } catch { }
+        }
+    }
+
+    private static string FormatTime(int seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return ts.Hours > 0 ? ts.ToString(@"hh\:mm\:ss") : ts.ToString(@"mm\:ss");
+    }
+
+    public void Dispose()
+    {
+        PlayerState.OnPlaybackStateChanged -= OnStateChanged;
+    }
+}

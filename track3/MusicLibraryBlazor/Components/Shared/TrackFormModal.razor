@@ -1,0 +1,131 @@
+@inject MusicLibraryService LibraryService
+
+@if (IsOpen)
+{
+    <div class="modal-backdrop" @onclick="Close">
+        <div class="modal-card" @onclick:stopPropagation="true">
+            <div class="modal-header">
+                <h3>Добавить новую композицию</h3>
+                <button type="button" class="btn-icon" @onclick="Close">✕</button>
+            </div>
+
+            <EditForm Model="_model" OnValidSubmit="HandleSubmit">
+                <DataAnnotationsValidator />
+
+                @if (!string.IsNullOrWhiteSpace(_errorMessage))
+                {
+                    <div class="alert-error">@_errorMessage</div>
+                }
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label>Название трека *</label>
+                        <InputText class="form-control" @bind-Value="_model.Title" placeholder="Например: Nightfall" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Исполнитель *</label>
+                        <InputText class="form-control" list="artists-datalist" @bind-Value="_model.ArtistName" placeholder="Введите или выберите исполнителя" />
+                        <datalist id="artists-datalist">
+                            @foreach (var artist in LibraryService.Artists)
+                            {
+                                <option value="@artist.Name"></option>
+                            }
+                        </datalist>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Альбом</label>
+                        <InputText class="form-control" @bind-Value="_model.Album" placeholder="Например: Midnight LP" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Жанр</label>
+                        <InputText class="form-control" list="genres-datalist" @bind-Value="_model.Genre" placeholder="Synthwave, Rock, Lo-Fi..." />
+                        <datalist id="genres-datalist">
+                            @foreach (var g in LibraryService.GetGenres())
+                            {
+                                <option value="@g"></option>
+                            }
+                        </datalist>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Год выпуска</label>
+                        <InputNumber class="form-control" @bind-Value="_model.ReleaseYear" />
+                    </div>
+
+                    <div class="form-group">
+                        <label>Длительность (сек.)</label>
+                        <InputNumber class="form-control" @bind-Value="_model.DurationSeconds" />
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label>Ссылка на аудиофайл (.mp3 / .ogg / .wav, необязательно)</label>
+                    <InputText class="form-control" @bind-Value="_model.AudioUrl" placeholder="/audio/track.mp3 (если пусто — встроенный синтезатор)" />
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-ghost" @onclick="Close">Отмена</button>
+                    <button type="submit" class="btn btn-primary">Сохранить трек</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+    [Parameter] public EventCallback<Track> OnTrackAdded { get; set; }
+
+    private TrackInputModel _model = new();
+    private string? _errorMessage;
+
+    private async Task HandleSubmit()
+    {
+        if (string.IsNullOrWhiteSpace(_model.Title))
+        {
+            _errorMessage = "Укажите название композиции.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_model.ArtistName))
+        {
+            _errorMessage = "Укажите исполнителя.";
+            return;
+        }
+
+        var created = LibraryService.AddTrack(
+            _model.Title,
+            _model.ArtistName,
+            _model.Album,
+            _model.Genre,
+            _model.ReleaseYear,
+            _model.DurationSeconds,
+            _model.AudioUrl);
+
+        _model = new TrackInputModel();
+        _errorMessage = null;
+
+        await OnTrackAdded.InvokeAsync(created);
+        await Close();
+    }
+
+    private async Task Close()
+    {
+        _errorMessage = null;
+        await IsOpenChanged.InvokeAsync(false);
+    }
+
+    private sealed class TrackInputModel
+    {
+        public string Title { get; set; } = string.Empty;
+        public string ArtistName { get; set; } = string.Empty;
+        public string Album { get; set; } = string.Empty;
+        public string Genre { get; set; } = "Electronic";
+        public int ReleaseYear { get; set; } = DateTime.Now.Year;
+        public int DurationSeconds { get; set; } = 180;
+        public string? AudioUrl { get; set; }
+    }
+}

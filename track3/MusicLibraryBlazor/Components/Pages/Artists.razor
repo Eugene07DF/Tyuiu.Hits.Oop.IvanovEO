@@ -1,0 +1,60 @@
+@page "/artists"
+@inject MusicLibraryService LibraryService
+@inject PlayerStateService PlayerState
+
+<PageTitle>Исполнители — Музыкальная библиотека</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Исполнители</h1>
+        <p class="subtitle">Каталог артистов, жанров и их треков в библиотеке</p>
+    </div>
+</div>
+
+<div class="artists-grid">
+    @foreach (var artist in LibraryService.Artists)
+    {
+        var artistTracks = LibraryService.Tracks.Where(t => t.ArtistId == artist.Id).ToList();
+        <div class="card artist-card">
+            <div class="artist-top">
+                <div>
+                    <h3>@artist.Name</h3>
+                    <div class="artist-meta">
+                        @if (!string.IsNullOrWhiteSpace(artist.Genre))
+                        {
+                            <span class="tag">@artist.Genre</span>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(artist.Country))
+                        {
+                            <span class="text-muted">@artist.Country</span>
+                        }
+                    </div>
+                </div>
+                <span class="badge">@artistTracks.Count треков</span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(artist.Bio))
+            {
+                <p class="artist-bio">@artist.Bio</p>
+            }
+
+            @if (artistTracks.Count > 0)
+            {
+                <div class="artist-tracks">
+                    @foreach (var tr in artistTracks)
+                    {
+                        <div class="mini-track-row">
+                            <button type="button"
+                                    class="btn-row-play btn-sm-play"
+                                    @onclick="() => PlayerState.PlayTrack(tr, artistTracks)">
+                                ▶
+                            </button>
+                            <span class="mini-track-title">@tr.Title</span>
+                            <span class="mono text-muted">@tr.FormattedDuration</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>

@@ -1,0 +1,250 @@
+@page "/playlists"
+@inject MusicLibraryService LibraryService
+@inject PlayerStateService PlayerState
+
+<PageTitle>Плейлисты — Музыкальная библиотека</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1>Плейлисты</h1>
+        <p class="subtitle">Создание подборок, управление составом и порядком треков</p>
+    </div>
+</div>
+
+<div class="playlist-layout">
+    <div class="playlist-sidebar">
+        <div class="card">
+            <h3>Новый плейлист</h3>
+            <div class="form-group">
+                <label>Название</label>
+                <input type="text" class="form-control" @bind="_newPlaylistName" placeholder="Например: Тренировка" />
+            </div>
+            <div class="form-group">
+                <label>Описание</label>
+                <input type="text" class="form-control" @bind="_newPlaylistDesc" placeholder="Краткое описание подборки" />
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_createError))
+            {
+                <div class="alert-error">@_createError</div>
+            }
+            <button type="button" class="btn btn-primary w-full" @onclick="CreatePlaylist">Создать плейлист</button>
+        </div>
+
+        <div class="card">
+            <h3>Список плейлистов (@LibraryService.Playlists.Count)</h3>
+            @if (LibraryService.Playlists.Count == 0)
+            {
+                <p class="text-muted">Плейлистов пока нет.</p>
+            }
+            else
+            {
+                <div class="playlist-items">
+                    @foreach (var pl in LibraryService.Playlists)
+                    {
+                        var isSelected = _selectedPlaylistId == pl.Id;
+                        <button type="button"
+                                class="playlist-selector @(isSelected ? "active" : "")"
+                                @onclick="() => SelectPlaylist(pl.Id)">
+                            <div class="pl-name">@pl.Name</div>
+                            <div class="pl-count">@pl.TrackIds.Count треков</div>
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="playlist-detail">
+        @{
+            var activePlaylist = LibraryService.Playlists.FirstOrDefault(p => p.Id == _selectedPlaylistId)
+                                 ?? LibraryService.Playlists.FirstOrDefault();
+            if (activePlaylist is not null && _selectedPlaylistId != activePlaylist.Id)
+            {
+                _selectedPlaylistId = activePlaylist.Id;
+            }
+        }
+
+        @if (activePlaylist is not null)
+        {
+            var tracksInPlaylist = LibraryService.GetPlaylistTracks(activePlaylist.Id);
+            var totalSeconds = tracksInPlaylist.Sum(t => t.DurationSeconds);
+            var availableTracks = LibraryService.Tracks
+                .Where(t => !activePlaylist.TrackIds.Contains(t.Id))
+                .OrderBy(t => t.Title)
+                .ToList();
+
+            <div class="card">
+                <div class="playlist-header-row">
+                    <div>
+                        <h2>@activePlaylist.Name</h2>
+                        <p class="subtitle">
+                            @(string.IsNullOrWhiteSpace(activePlaylist.Description) ? "Без описания" : activePlaylist.Description)
+                            • @tracksInPlaylist.Count треков • @FormatDuration(totalSeconds)
+                        </p>
+                    </div>
+                    <div class="header-actions">
+                        @if (tracksInPlaylist.Count > 0)
+                        {
+                            <button type="button" class="btn btn-primary" @onclick="() => PlayPlaylist(tracksInPlaylist)">
+                                ▶ Играть плейлист
+                            </button>
+                        }
+                        <button type="button" class="btn btn-danger-ghost" @onclick="() => DeletePlaylist(activePlaylist.Id)">
+                            Удалить плейлист
+                        </button>
+                    </div>
+                </div>
+
+                <div class="add-track-strip">
+                    <select class="form-control" @bind="_trackToAddId">
+                        <option value="">Выберите трек для добавления в плейлист...</option>
+                        @foreach (var t in availableTracks)
+                        {
+                            <option value="@t.Id">@t.Title — @t.ArtistName (@t.FormattedDuration)</option>
+                        }
+                    </select>
+                    <button type="button"
+                            class="btn btn-ghost"
+                            disabled="@string.IsNullOrWhiteSpace(_trackToAddId)"
+                            @onclick="() => AddSelectedTrack(activePlaylist.Id)">
+                        Добавить в подборку
+                    </button>
+                </div>
+
+                @if (tracksInPlaylist.Count == 0)
+                {
+                    <div class="empty-state compact">
+                        <p>В этом плейлисте пока нет треков. Добавьте композиции из списка выше.</p>
+                    </div>
+                }
+                else
+                {
+                    <table class="tracks-table">
+                        <thead>
+                            <tr>
+                                <th style="width: 48px;">#</th>
+                                <th style="width: 52px;"></th>
+                                <th>Название</th>
+                                <th>Исполнитель</th>
+                                <th>Время</th>
+                                <th style="text-align: right;">Порядок и удаление</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (int i = 0; i < tracksInPlaylist.Count; i++)
+                            {
+                                var index = i;
+                                var track = tracksInPlaylist[index];
+                                var isCurrent = PlayerState.CurrentTrack?.Id == track.Id;
+
+                                <tr class="@(isCurrent ? "active-row" : "")">
+                                    <td class="mono text-muted">@(index + 1)</td>
+                                    <td>
+                                        <button type="button"
+                                                class="btn-row-play"
+                                                @onclick="() => PlayerState.PlayTrack(track, tracksInPlaylist)">
+                                            ▶
+                                        </button>
+                                    </td>
+                                    <td><strong>@track.Title</strong></td>
+                                    <td>@track.ArtistName</td>
+                                    <td class="mono">@track.FormattedDuration</td>
+                                    <td class="actions-cell">
+                                        <button type="button"
+                                                class="btn-icon"
+                                                title="Выше"
+                                                disabled="@(index == 0)"
+                                                @onclick="() => LibraryService.MoveTrackInPlaylist(activePlaylist.Id, track.Id, -1)">
+                                            ↑
+                                        </button>
+                                        <button type="button"
+                                                class="btn-icon"
+                                                title="Ниже"
+                                                disabled="@(index == tracksInPlaylist.Count - 1)"
+                                                @onclick="() => LibraryService.MoveTrackInPlaylist(activePlaylist.Id, track.Id, 1)">
+                                            ↓
+                                        </button>
+                                        <button type="button"
+                                                class="btn-icon btn-danger-ghost"
+                                                title="Убрать из плейлиста"
+                                                @onclick="() => LibraryService.RemoveTrackFromPlaylist(activePlaylist.Id, track.Id)">
+                                            ✕
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="empty-state">
+                <h3>Нет доступных плейлистов</h3>
+                <p>Создайте первый плейлист слева, чтобы объединять композиции.</p>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private string _newPlaylistName = string.Empty;
+    private string _newPlaylistDesc = string.Empty;
+    private string? _createError;
+    private Guid? _selectedPlaylistId;
+    private string _trackToAddId = string.Empty;
+
+    private void CreatePlaylist()
+    {
+        if (string.IsNullOrWhiteSpace(_newPlaylistName))
+        {
+            _createError = "Введите название плейлиста.";
+            return;
+        }
+
+        _createError = null;
+        var created = LibraryService.CreatePlaylist(_newPlaylistName, _newPlaylistDesc);
+        _newPlaylistName = string.Empty;
+        _newPlaylistDesc = string.Empty;
+        _selectedPlaylistId = created.Id;
+    }
+
+    private void SelectPlaylist(Guid id)
+    {
+        _selectedPlaylistId = id;
+        _trackToAddId = string.Empty;
+    }
+
+    private void AddSelectedTrack(Guid playlistId)
+    {
+        if (Guid.TryParse(_trackToAddId, out var trackId))
+        {
+            LibraryService.AddTrackToPlaylist(playlistId, trackId);
+            _trackToAddId = string.Empty;
+        }
+    }
+
+    private void PlayPlaylist(List<Track> tracks)
+    {
+        if (tracks.Count > 0)
+        {
+            PlayerState.PlayTrack(tracks[0], tracks);
+        }
+    }
+
+    private void DeletePlaylist(Guid playlistId)
+    {
+        LibraryService.DeletePlaylist(playlistId);
+        if (_selectedPlaylistId == playlistId)
+        {
+            _selectedPlaylistId = LibraryService.Playlists.FirstOrDefault()?.Id;
+        }
+    }
+
+    private static string FormatDuration(int totalSeconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, totalSeconds));
+        return ts.Hours > 0 ? $"{(int)ts.TotalHours} ч {ts.Minutes} мин" : $"{ts.Minutes} мин {ts.Seconds} сек";
+    }
+}
